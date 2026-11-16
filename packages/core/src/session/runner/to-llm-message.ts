@@ -9,6 +9,7 @@ import {
   type ProviderMetadata,
   type TextPart,
 } from "@xall-ai/ai/effect"
+import { Effort } from "@xall-ai/schema/effort"
 import type { Model } from "@xall-ai/schema/model"
 import { Option, Schema } from "effect"
 import { fileURLToPath } from "url"
@@ -228,7 +229,9 @@ const EFFORT_VARIANTS = new Set<string>(ReasoningEfforts)
 
 const variantEffort = (variant: Model.VariantID | undefined) => {
   if (variant === undefined || variant === "default") return { effort: undefined }
-  return EFFORT_VARIANTS.has(variant) ? { effort: variant } : undefined
+  if (EFFORT_VARIANTS.has(variant)) return { effort: variant }
+  if (Effort.isEffortID(variant)) return { effort: Effort.resolveEffective({ variant })?.reasoningEffort }
+  return undefined
 }
 
 const modelSwitched = (message: SessionMessage.ModelSelected, model: Model.Ref): Message[] => {

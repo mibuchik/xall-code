@@ -46,11 +46,23 @@ const PermissionParams = {
   ),
 }
 
+const EffortParams = {
+  effort: Flag.String("effort").pipe(
+    Flag.withDescription("Effort profile (ultra_low, low, advanced, high, mega, ultra, over_ultra)"),
+    Flag.optional,
+  ),
+  megaThink: Flag.Boolean("mega-think").pipe(
+    Flag.withDescription("Enable Mega Think mode (xhigh + Deep Analysis Pre-Plan + Self-Review)"),
+    Flag.withDefault(false),
+  ),
+}
+
 const Root = Spec.make(typeof XALL_CLI_NAME === "string" ? XALL_CLI_NAME : "xall", {
   description: "XaLL Code command line interface",
   params: {
     ...ServerParams,
     ...PermissionParams,
+    ...EffortParams,
     directory: Argument.String("directory").pipe(
       Argument.withDescription("Directory to start XaLL Code in"),
       Argument.optional,
@@ -446,6 +458,7 @@ const Root = Spec.make(typeof XALL_CLI_NAME === "string" ? XALL_CLI_NAME : "xall
           Flag.withDefault(false),
         ),
         thinking: Flag.Boolean("thinking").pipe(Flag.withDescription("Show thinking blocks"), Flag.withDefault(false)),
+        ...EffortParams,
         ...PermissionParams,
       },
     }),

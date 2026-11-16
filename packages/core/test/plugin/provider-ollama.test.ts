@@ -111,10 +111,13 @@ describe("OllamaPlugin", () => {
             capabilities: { tools: true, input: ["text", "image"], output: ["text"] },
             limit: { context: 32_768, output: 8_192 },
             variants: [
-              { id: "none", settings: { reasoningEffort: "none" } },
-              { id: "low", settings: { reasoningEffort: "low" } },
-              { id: "medium", settings: { reasoningEffort: "medium" } },
+              { id: "ultra_low", settings: { reasoningEffort: "none" } },
+              { id: "low", settings: { reasoningEffort: "minimal" } },
+              { id: "advanced", settings: { reasoningEffort: "medium" } },
               { id: "high", settings: { reasoningEffort: "high" } },
+              { id: "mega", settings: { reasoningEffort: "high" } },
+              { id: "ultra", settings: { reasoningEffort: "max" } },
+              { id: "over_ultra", settings: { reasoningEffort: "xhigh" } },
             ],
           })
           expect(yield* modelState.get(providerID, Model.ID.make("unknown-context"))).toMatchObject({

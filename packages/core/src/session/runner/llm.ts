@@ -26,6 +26,7 @@ import { DrainResult, Service, type Interface } from "./index.js"
 import { Snapshot } from "../../snapshot.js"
 import { makeLocationNode } from "@xall-ai/util/effect/app-node"
 import { llmClient } from "../../effect/app-node-platform.js"
+import { effectiveStepLimit, readMegaThinkEnabled } from "../../effort-budget.js"
 import { StepFailedError } from "../error.js"
 import { SessionRunnerRetry } from "./retry.js"
 import { SessionStep } from "./step.js"
@@ -330,7 +331,9 @@ const layer = Layer.effect(
           continue
         }
         yield* compaction.precompute(Effect.succeed(loaded), estimate)
-        const stepLimitReached = loaded.agent.info.steps !== undefined && step >= loaded.agent.info.steps
+        const megaThinkEnabled = yield* readMegaThinkEnabled(db, sessionID)
+        const maxSteps = effectiveStepLimit(loaded.agent.info.steps, loaded.model.ref.variant, megaThinkEnabled)
+        const stepLimitReached = maxSteps !== undefined && step >= maxSteps
         const transcript = SessionModelRequest.baseTranscript({
           agent: loaded.agent.info,
           model: loaded.model,

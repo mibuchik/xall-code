@@ -13,11 +13,20 @@ import { XALL_ARTIFACT, XALL_CHANNEL, XALL_HIGHLIGHTS, XALL_VERSION } from "../.
 import { Env } from "../../env"
 import { Service } from "@xall-ai/client/effect/service"
 import { Xall } from "@xall-ai/client/promise"
+import { Effort } from "@xall-ai/schema/effort"
+import { MegaThink } from "@xall-ai/schema/mega-think"
 import { findSession } from "../../session-target"
 import { errorMessage } from "../../util/error"
 
 export default Runtime.handler(Commands, (input) =>
   Effect.gen(function* () {
+    const rawEffort = Option.getOrUndefined(input.effort)
+    const effort = rawEffort !== undefined ? Effort.normalizeEffortID(rawEffort) : undefined
+    if (rawEffort !== undefined && effort === undefined) {
+      return yield* Effect.fail(
+        new Error(`Unknown effort profile "${rawEffort}". Valid values: ${Effort.EFFORT_ORDER.join(", ")}.`),
+      )
+    }
     const requestedDirectory = Option.getOrUndefined(input.directory)
     const requestedServer = Option.getOrUndefined(input.server)
     if (requestedDirectory !== undefined) process.chdir(requestedDirectory)
@@ -51,14 +60,20 @@ export default Runtime.handler(Commands, (input) =>
       ),
     )
     const session = Option.getOrUndefined(input.session)
+    const api = Xall.make({ baseUrl: server.endpoint.url, headers: Service.headers(server.endpoint) })
     // A missing --session ID becomes the ID of the session the first prompt creates.
     const sessionExists =
       session !== undefined &&
       (yield* Effect.tryPromise({
-        try: () =>
-          findSession(Xall.make({ baseUrl: server.endpoint.url, headers: Service.headers(server.endpoint) }), session),
+        try: () => findSession(api, session),
         catch: (cause) => new Error(errorMessage(cause)),
       })) !== undefined
+    if (input.megaThink && sessionExists && session !== undefined) {
+      yield* Effect.tryPromise({
+        try: () => api.rpc(MegaThink.Definition).set({ sessionID: session, enabled: true }),
+        catch: (cause) => new Error(errorMessage(cause)),
+      })
+    }
     const updater = yield* Updater.Service
     let installing: string | undefined
     let latest: Updater.RunResult | undefined
@@ -116,6 +131,8 @@ export default Runtime.handler(Commands, (input) =>
         sessionID: sessionExists ? session : undefined,
         newSessionID: sessionExists ? undefined : session,
         prompt: Option.getOrUndefined(input.prompt),
+        effort,
+        megaThink: input.megaThink,
         auto: input.auto || input.yolo || input.dangerouslySkipPermissions,
       },
       config: {

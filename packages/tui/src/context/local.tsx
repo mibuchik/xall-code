@@ -1,7 +1,8 @@
 import { createStore } from "solid-js/store"
 import { dedupeWith } from "effect/Array"
+import { Effort } from "@xall-ai/schema/effort"
 import { createSimpleContext } from "./helper"
-import { batch, createMemo, onCleanup } from "solid-js"
+import { batch, createMemo, createSignal, onCleanup } from "solid-js"
 import { useEvent } from "./event"
 import path from "path"
 import { useTuiPaths } from "./runtime"
@@ -27,7 +28,7 @@ import { usePermission } from "./permission"
 import { useLocation } from "./location"
 import { parse } from "../util/model"
 
-export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+export const { use: useLocal, provider: LocalProvider, context: LocalContext } = createSimpleContext({
   name: "Local",
   init: () => {
     const data = useData()
@@ -155,6 +156,9 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       })
 
       const repository = createModelPreferenceRepository(path.join(paths.state, "model.json"))
+      const [initialEffort, setInitialEffort] = createSignal(
+        args.effort ? Effort.normalizeEffortID(args.effort) : undefined,
+      )
       const pendingSelectionCommits = new Map<string, { agentID: string; selection: string }>()
       const selectionKey = (value: ModelSelection) =>
         `${modelPreferenceKey(value)}:${normalizeModelVariant(value.variant) ?? "default"}`
@@ -239,7 +243,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       function preferredSelection(model: ModelPreferenceModel): ModelSelection {
         const configured = agent.current()?.model
         const fallback = configuredModel()
-        const preferred = preferences.variant[modelPreferenceKey(model)]
+        const preferred = initialEffort() ?? preferences.variant[modelPreferenceKey(model)]
         const variant = normalizeModelVariant(
           preferred ??
             (configured?.providerID === model.providerID && configured.id === model.modelID
@@ -488,6 +492,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           set(value: string | undefined) {
             const m = currentSelection()
             if (!m) return
+            setInitialEffort(undefined)
             if (route.data.type === "session") {
               setSessionDraft(route.data.sessionID, { ...m, variant: normalizeModelVariant(value) })
             }
@@ -602,13 +607,59 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       }
     }
 
+    function createMegaThink() {
+      const [draft, setDraftSignal] = createSignal(args.megaThink === true)
+      const [pendingSessionID, setPendingSessionID] = createSignal<string | undefined>(undefined)
+      onCleanup(
+        event.on("session.deleted", (evt) => {
+          if (pendingSessionID() === evt.data.sessionID) setPendingSessionID(undefined)
+        }),
+      )
+      return {
+        draft() {
+          return draft()
+        },
+        pendingSessionID() {
+          return pendingSessionID()
+        },
+        setDraft(enabled: boolean) {
+          setDraftSignal(enabled)
+        },
+        toggleDraft() {
+          const next = !draft()
+          setDraftSignal(next)
+          return next
+        },
+        transferDraftToSession(sessionID: string) {
+          if (!draft()) return false
+          batch(() => {
+            setDraftSignal(false)
+            setPendingSessionID(sessionID)
+          })
+          return true
+        },
+        clearPending(sessionID?: string) {
+          if (!sessionID || pendingSessionID() === sessionID) setPendingSessionID(undefined)
+        },
+        restoreDraft(sessionID: string) {
+          if (pendingSessionID() !== sessionID) return
+          batch(() => {
+            setPendingSessionID(undefined)
+            setDraftSignal(true)
+          })
+        },
+      }
+    }
+
     const session = createSession()
+    const megaThink = createMegaThink()
 
     const result = {
       model,
       agent,
       session,
       permission,
+      megaThink,
     }
     return result
   },

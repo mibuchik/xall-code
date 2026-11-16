@@ -1,5 +1,6 @@
 import { define } from "@xall-ai/plugin/effect/plugin"
 import type { Entry } from "@xall-ai/schema/config"
+import { Effort } from "@xall-ai/schema/effort"
 import { Duration, Effect, FiberSet, Option, Schedule, type Schema, Semaphore, Stream } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import photonWasm from "#photon-wasm"
@@ -98,9 +99,9 @@ export function createLocalProviderPlugin<Discovered>(input: {
                 output: ["text"],
               }
               if (spec.thinking && model.variants.length === 0) {
-                model.variants = ["none", "low", "medium", "high"].map((effort) => ({
-                  id: Model.VariantID.make(effort),
-                  settings: { reasoningEffort: effort },
+                model.variants = Effort.EFFORT_ORDER.map((id) => ({
+                  id: Model.VariantID.make(id),
+                  settings: { reasoningEffort: Effort.PROFILES[id].reasoningEffort },
                 }))
               }
               if (typeof spec.context === "number" && spec.context > 0) model.limit.context = spec.context

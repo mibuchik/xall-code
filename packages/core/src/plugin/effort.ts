@@ -1,0 +1,261 @@
+export * as EffortPlugin from "./effort.js"
+
+import { SystemPart } from "@xall-ai/ai/effect"
+import { define } from "@xall-ai/plugin/effect/plugin"
+import type { SessionHooks } from "@xall-ai/plugin/effect/session"
+import { Effort } from "@xall-ai/schema/effort"
+import { MegaThink } from "@xall-ai/schema/mega-think"
+import { Session } from "@xall-ai/schema/session"
+import { Cause, Clock, Effect, Option, Schema, Stream } from "effect"
+import { megaThinkKey } from "../effort-budget.js"
+import { KV } from "../kv.js"
+
+const decodeState = Schema.decodeUnknownOption(MegaThink.State)
+const REVIEWED_PREFIX = "reviewed:"
+
+const EFFORT_DIRECTIVES: Readonly<Record<Effort.Profile["reasoningEffort"], string>> = {
+  none: "Reasoning depth (none): keep answers concise and direct; do not emit unnecessary `<think>` speculation.",
+  minimal: "Reasoning depth (minimal): keep reasoning brief (1-3 key checks), solve directly and verify.",
+  medium: "Reasoning depth (medium): solve straightforward edits directly; check edge cases on complex changes.",
+  high: "Reasoning depth (high): verify types, null/empty inputs, error paths, and module contracts before editing.",
+  max: "Reasoning depth (max): evaluate alternative hypotheses, security boundaries, concurrency, and failure modes.",
+  xhigh:
+    "Reasoning depth (xhigh): perform thorough invariant, race-condition, resource-leak, and edge-case analysis before final edits.",
+}
+
+const PRE_PLAN_DIRECTIVE = [
+  "# Execution Phase: Pre-Plan",
+  "Before modifying files, briefly map out:",
+  "1. Affected files, module boundaries, invariants, and edge cases.",
+  "2. Exact edits needed (verify existing symbols with `read`/`grep` first).",
+  "3. Verification commands (`shell`) to prove correctness after editing.",
+].join("\n")
+
+const MEGA_THINK_DIRECTIVE = [
+  "# Execution Mode: Mega Think (Deep Analysis + Verification)",
+  "Before editing code:",
+  "1. Break the task into invariants, failure modes (null/empty inputs, races, timeouts, API mismatches), and boundary conditions.",
+  "2. Backtrack fragile assumptions and choose the deepest, cleanest root-cause design.",
+  "3. Verify every claim, symbol, and change via `read`, `grep`, and `shell` tests/typechecks.",
+].join("\n")
+
+const SELF_REVIEW_DIRECTIVE = [
+  "# Verification Gate: Self-Review",
+  "Before concluding after code edits, audit your diff and test output for missed edge cases, regressions, duplicated logic, or unverified claims.",
+].join("\n")
+
+const SELF_REVIEW_PROMPT = [
+  "<system-reminder>[xall-self-review]",
+  "Run a strict Self-Review pass over the edits made in this turn:",
+  "1. Check for missed edge cases, broken types/imports, resource leaks, or unhandled error paths.",
+  "2. Confirm that required checks/tests were actually run after the last edit and passed cleanly.",
+  "If you find a concrete issue, fix it and re-verify; otherwise give a concise verified final confirmation without fabricating anything.",
+  "</system-reminder>",
+].join("\n")
+
+function isExecutionToolCall(name: string): boolean {
+  const tool = name.toLowerCase()
+  return tool !== "question" && tool !== "todo"
+}
+
+export const Plugin = define({
+  id: "xall.effort",
+  effect: Effect.fn(function* (ctx) {
+    const kv = yield* KV.Service
+    const interruptedOrFailed = new Set<string>()
+    let publishChange: (sessionID: string, state: MegaThink.State | null) => Effect.Effect<void> = () => Effect.void
+
+    const readState = (sessionID: string) =>
+      kv.get(megaThinkKey(sessionID)).pipe(Effect.map((raw) => Option.getOrUndefined(decodeState(raw))))
+
+    const setState = Effect.fn("EffortPlugin.setState")(function* (sessionID: string, enabled: boolean) {
+      const next: MegaThink.State = {
+        enabled,
+        updatedAt: yield* Clock.currentTimeMillis,
+      }
+      if (enabled) {
+        yield* kv.set(megaThinkKey(sessionID), next)
+      } else {
+        yield* kv.remove(megaThinkKey(sessionID))
+      }
+      yield* publishChange(sessionID, enabled ? next : null)
+      return next
+    })
+
+    const rpc = yield* ctx.rpc
+      .register(MegaThink.Definition, {
+        get: (input) => readState(input.sessionID).pipe(Effect.map((state) => state ?? null)),
+        set: (input) => setState(input.sessionID, input.enabled),
+      })
+      .pipe(Effect.orDie)
+
+    publishChange = (sessionID, state) =>
+      rpc.events
+        .emit("changed", { sessionID, state })
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("failed to publish mega-think change", { sessionID, cause }),
+          ),
+        )
+
+    const applyProfileToContext = (event: SessionHooks["context"]) =>
+      Effect.gen(function* () {
+        const state = yield* readState(event.sessionID)
+        const megaThink = state?.enabled === true
+        const effective = Effort.resolveEffective({
+          variant: event.model.variant,
+          modelID: event.model.id,
+          megaThink,
+        })
+        if (!effective) return
+
+        event.options.reasoningEffort = effective.reasoningEffort
+        event.options.temperature = effective.temperature
+        const currentMax = event.options.maxTokens
+        event.options.maxTokens =
+          typeof currentMax === "number" && currentMax > 0
+            ? Math.min(currentMax, effective.maxTokens)
+            : effective.maxTokens
+
+        const sections = [EFFORT_DIRECTIVES[effective.reasoningEffort]]
+        if (effective.megaThink) {
+          sections.push(MEGA_THINK_DIRECTIVE)
+        } else if (effective.prePlan) {
+          sections.push(PRE_PLAN_DIRECTIVE)
+        }
+        if (effective.selfReview) {
+          sections.push(SELF_REVIEW_DIRECTIVE)
+        }
+        event.system.push(SystemPart.make(sections.join("\n\n")))
+      }).pipe(Effect.catchCause(() => Effect.void))
+
+    yield* ctx.session.hook("context", applyProfileToContext)
+
+    yield* ctx.event
+      .subscribe({
+        types: [
+          "session.deleted",
+          "session.execution.started",
+          "session.execution.failed",
+          "session.execution.interrupted",
+        ],
+      })
+      .pipe(
+        Stream.runForEach((event) => {
+          const sessionID = event.data.sessionID
+          if (event.type === "session.deleted") {
+            interruptedOrFailed.delete(sessionID)
+            return kv
+              .remove(megaThinkKey(sessionID))
+              .pipe(Effect.andThen(ctx.storage.remove(REVIEWED_PREFIX + sessionID)))
+              .pipe(Effect.catchCause(() => Effect.void))
+          }
+          if (event.type === "session.execution.started") {
+            interruptedOrFailed.delete(sessionID)
+            return Effect.void
+          }
+          interruptedOrFailed.add(sessionID)
+          return Effect.void
+        }),
+        Effect.forkScoped({ startImmediately: true }),
+      )
+
+    const idle = Effect.fn("EffortPlugin.idle")(function* (
+      sessionID: Session.ID,
+      background: ReadonlyArray<{ readonly sessionID: string; readonly kind: string }>,
+    ) {
+      if (interruptedOrFailed.has(sessionID)) return
+      if (background.some((work) => work.sessionID === sessionID && (work.kind === "subagent" || work.kind === "image")))
+        return
+
+      const messages = yield* ctx.session.context({ sessionID })
+      const lastUserIndex = messages.findLastIndex((message) => message.type === "user")
+      if (lastUserIndex === -1) return
+      const lastUser = messages[lastUserIndex]
+      if (!lastUser) return
+
+      const reviewed = yield* ctx.storage.get(REVIEWED_PREFIX + sessionID)
+      if (reviewed === lastUser.id) return
+
+      const turnMessages = messages.slice(lastUserIndex + 1)
+      const assistants = turnMessages.filter((message) => message.type === "assistant")
+      const lastAssistant = assistants.at(-1)
+      if (!lastAssistant || lastAssistant.error) return
+
+      const usedTools = assistants.some((assistant) =>
+        assistant.content.some((part) => part.type === "tool" && isExecutionToolCall(part.name)),
+      )
+      if (!usedTools) return
+
+      const session = yield* ctx.session.get({ sessionID }).pipe(Effect.option)
+      const state = yield* readState(sessionID)
+      const megaThink = state?.enabled === true
+      const variant = lastAssistant.model.variant ?? Option.getOrUndefined(session)?.model?.variant
+      const effective = Effort.resolveEffective({
+        variant,
+        modelID: lastAssistant.model.id,
+        megaThink,
+      })
+      if (!effective?.selfReview) return
+
+      yield* ctx.storage.set(REVIEWED_PREFIX + sessionID, lastUser.id)
+      yield* ctx.session.synthetic({
+        sessionID,
+        text: SELF_REVIEW_PROMPT,
+        description: megaThink ? "Mega Think Self-Review" : `Self-Review (${Effort.PROFILES[effective.id].label})`,
+        metadata: { source: "effort-review", userMessageID: lastUser.id },
+      })
+    })
+
+    yield* ctx.session.hook("experimental.idle", (event) =>
+      idle(event.sessionID, event.background).pipe(
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.interrupt
+            : Effect.logWarning("effort self-review hook failed", { sessionID: event.sessionID, cause }),
+        ),
+      ),
+    )
+
+    yield* ctx.command.transform((editor) => {
+      editor.add({
+        name: "mega-think",
+        description: "Toggle Mega Think mode (xhigh + Deep Analysis Pre-Plan + Self-Review)",
+        execute: (input) =>
+          Effect.gen(function* () {
+            const text = input.prompt.text.trim()
+            const lower = text.toLowerCase()
+            const current = (yield* readState(input.sessionID))?.enabled === true
+            if (lower === "" || lower === "toggle") {
+              yield* setState(input.sessionID, !current)
+              return
+            }
+            if (lower === "on" || lower === "enable" || lower === "true" || lower === "1" || lower === "вкл") {
+              yield* setState(input.sessionID, true)
+              return
+            }
+            if (lower === "off" || lower === "disable" || lower === "false" || lower === "0" || lower === "выкл") {
+              yield* setState(input.sessionID, false)
+              return
+            }
+            if (lower === "status") {
+              return yield* ctx.session.synthetic({
+                sessionID: input.sessionID,
+                text: `Mega Think is currently ${current ? "ON" : "OFF"}.`,
+                description: `Mega Think: ${current ? "ON" : "OFF"}`,
+                metadata: { source: "mega-think-status" },
+              })
+            }
+            // `/mega-think <task>` enables Mega Think and executes the task in one step.
+            yield* setState(input.sessionID, true)
+            yield* ctx.session.prompt({
+              ...input.prompt,
+              sessionID: input.sessionID,
+              text,
+              delivery: input.delivery,
+            })
+          }).pipe(Effect.asVoid),
+      })
+    })
+  }),
+})

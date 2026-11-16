@@ -498,9 +498,11 @@ export function Autocomplete(props: {
         onSelect: slash.arguments ? () => insertSlash(name) : command.run,
       }))
     })
+    const clientSlashNames = new Set(results.map((item) => item.display.slice(1)))
     const commandNames = new Set<string>()
 
     for (const serverCommand of data.location.command.list(location.current) ?? []) {
+      if (clientSlashNames.has(serverCommand.name)) continue
       commandNames.add(serverCommand.name)
       results.push({
         display: "/" + serverCommand.name,

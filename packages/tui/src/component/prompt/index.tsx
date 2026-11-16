@@ -32,6 +32,7 @@ import { parseSlashHead } from "../../prompt/parse"
 import { createStore, produce, unwrap } from "solid-js/store"
 import { emptyPrompt, usePromptHistory, type PromptInfo, type PromptPartRef } from "../../prompt/history"
 import { registerComposer, saveDraft, takeDraft } from "./draft-stash"
+import { MegaThink } from "@xall-ai/schema/mega-think"
 import { Skill } from "@xall-ai/schema/skill"
 import { computePromptTraits } from "../../prompt/traits"
 import { expandPastedTextPlaceholders, expandTrackedPastedText } from "../../prompt/part"
@@ -1242,15 +1243,20 @@ export function Prompt(props: PromptProps) {
         },
       })
       if (newSessionID !== undefined) created.request.catch(() => args.restoreNewSessionID(newSessionID))
+      const draftMegaThink = local.megaThink.transferDraftToSession(created.id)
       sessionID = created.id
       session = data.session.get(created.id)
       newSession = {
         gate: created.request.then(async (info) => {
+          if (draftMegaThink) {
+            await client.api.rpc(MegaThink.Definition).set({ sessionID: created.id, enabled: true })
+          }
           if (terminalEnvironment.variables !== undefined) {
             await client.api.session.environment({ sessionID: created.id, variables: terminalEnvironment.variables })
           }
         }),
         recover: (error) => {
+          local.megaThink.restoreDraft(created.id)
           toast.show({
             title: data.session.get(created.id) ? "Failed to set up session" : "Creating a session failed",
             message: errorMessage(error),

@@ -5,6 +5,7 @@ import "./component/spinner-renderable"
 import { Effect, Latch } from "effect"
 import { Service, type Endpoint } from "@xall-ai/client/effect/service"
 import { Xall, type SessionInfo } from "@xall-ai/client"
+import { MegaThink } from "@xall-ai/schema/mega-think"
 import { Global } from "@xall-ai/util/global"
 import { noTimeoutFetch } from "@xall-ai/util/no-timeout-fetch"
 import { ClipboardProvider, useClipboard } from "./context/clipboard"
@@ -698,16 +699,24 @@ function App() {
         archived: false,
         directory: location.directory,
       })
-      .then((response) => {
+      .then(async (response) => {
         const match = response.data[0]?.id
         if (!match) return
         if (!args.fork) {
+          if (args.megaThink) {
+            await client.api.rpc(MegaThink.Definition).set({ sessionID: match, enabled: true }).catch(() => {})
+          }
           route.navigate({ type: "session", sessionID: match, prompt: startupPrompt })
           return
         }
         void client.api.session
           .fork({ sessionID: match })
-          .then((result) => route.navigate({ type: "session", sessionID: result.id, prompt: startupPrompt }))
+          .then(async (result) => {
+            if (args.megaThink) {
+              await client.api.rpc(MegaThink.Definition).set({ sessionID: result.id, enabled: true }).catch(() => {})
+            }
+            route.navigate({ type: "session", sessionID: result.id, prompt: startupPrompt })
+          })
           .catch(toast.error)
       })
       .catch(toast.error)
@@ -720,7 +729,12 @@ function App() {
     forked = true
     void client.api.session
       .fork({ sessionID: args.sessionID })
-      .then((result) => route.navigate({ type: "session", sessionID: result.id, prompt: startupPrompt }))
+      .then(async (result) => {
+        if (args.megaThink) {
+          await client.api.rpc(MegaThink.Definition).set({ sessionID: result.id, enabled: true }).catch(() => {})
+        }
+        route.navigate({ type: "session", sessionID: result.id, prompt: startupPrompt })
+      })
       .catch(toast.error)
   })
 
@@ -987,6 +1001,100 @@ function App() {
         category: "Agent",
         run: () => {
           local.model.variant.cycle()
+        },
+      },
+      {
+        name: "mega_think.toggle",
+        title: "Toggle Mega Think",
+        description: "Toggle Mega Think (xhigh + Pre-Plan + Self-Review)",
+        category: "Agent",
+        palette: true as const,
+        slash: { name: "mega-think", aliases: ["megathink"], arguments: true as const },
+        run: async (rawInput?: string) => {
+          const text = rawInput?.trim() ?? ""
+          const lower = text.toLowerCase()
+          const sessionID = route.data.type === "session" ? route.data.sessionID : undefined
+          const rpc = client.api.rpc(MegaThink.Definition)
+
+          const apply = async (next: boolean) => {
+            if (!sessionID) {
+              local.megaThink.setDraft(next)
+              toast.show({
+                title: next ? "Mega Think enabled" : "Mega Think disabled",
+                message: next
+                  ? "Next prompt will run with xhigh + Pre-Plan + Self-Review."
+                  : "Mega Think disabled for the next prompt.",
+                variant: "info",
+              })
+              return
+            }
+            local.megaThink.clearPending(sessionID)
+            const saved = await rpc.set({ sessionID, enabled: next }).catch((error) => {
+              toast.error(error)
+              return undefined
+            })
+            if (!saved) return
+            toast.show({
+              title: saved.enabled ? "Mega Think enabled" : "Mega Think disabled",
+              message: saved.enabled
+                ? "xhigh reasoning + Pre-Plan + Self-Review active."
+                : "Reverted to the selected effort profile.",
+              variant: "info",
+            })
+          }
+
+          if (lower === "" || lower === "toggle") {
+            const current = !sessionID
+              ? local.megaThink.draft()
+              : await rpc
+                  .get({ sessionID })
+                  .then((state) => state?.enabled === true)
+                  .catch(() => false)
+            await apply(!current)
+            return
+          }
+          if (lower === "on" || lower === "enable" || lower === "true" || lower === "1" || lower === "вкл") {
+            await apply(true)
+            return
+          }
+          if (lower === "off" || lower === "disable" || lower === "false" || lower === "0" || lower === "выкл") {
+            await apply(false)
+            return
+          }
+          if (lower === "status") {
+            const active = !sessionID
+              ? local.megaThink.draft()
+              : await rpc
+                  .get({ sessionID })
+                  .then((state) => state?.enabled === true)
+                  .catch(() => false)
+            toast.show({
+              title: `Mega Think: ${active ? "ON" : "OFF"}`,
+              message: active
+                ? "xhigh reasoning + Deep Analysis Pre-Plan + Self-Review active."
+                : "Using the selected effort profile without Mega Think override.",
+              variant: "info",
+            })
+            return
+          }
+
+          if (!sessionID) {
+            local.megaThink.setDraft(true)
+          } else {
+            local.megaThink.clearPending(sessionID)
+            await rpc.set({ sessionID, enabled: true }).catch((error) => toast.error(error))
+          }
+          const composer = promptRef.current
+          if (composer) {
+            composer.set({ text, files: [], agents: [], pasted: [] })
+            composer.submit()
+          } else {
+            toast.show({
+              title: "Mega Think enabled",
+              message: "xhigh reasoning + Pre-Plan + Self-Review active.",
+              variant: "info",
+            })
+          }
         },
       },
       {

@@ -1,5 +1,7 @@
 import { Service, type Endpoint } from "@xall-ai/client/effect/service"
 import { Xall, type SessionMessageAssistantTool } from "@xall-ai/client/promise"
+import { Effort } from "@xall-ai/schema/effort"
+import { MegaThink } from "@xall-ai/schema/mega-think"
 import { FSUtil } from "@xall-ai/util/fs-util"
 import { noTimeoutFetch } from "@xall-ai/util/no-timeout-fetch"
 import { open } from "node:fs/promises"
@@ -27,6 +29,8 @@ export type RunCommandInput = {
   title?: string
   archived?: boolean
   thinking?: boolean
+  effort?: string
+  megaThink?: boolean
   auto?: boolean
 }
 
@@ -56,6 +60,9 @@ export function runNonInteractive(input: RunCommandInput, signal: AbortSignal) {
 }
 
 async function run(input: RunCommandInput, signal: AbortSignal) {
+  if (input.effort !== undefined && Effort.normalizeEffortID(input.effort) === undefined) {
+    fail(`Unknown effort profile "${input.effort}". Valid values: ${Effort.EFFORT_ORDER.join(", ")}.`)
+  }
   if (input.fork && !input.continue && !input.session) fail("--fork requires --continue or --session")
   if (input.worktree !== undefined && (input.continue || input.session))
     fail("--worktree starts a new session and cannot be combined with --continue or --session")
@@ -82,6 +89,7 @@ async function execute(input: RunCommandInput, prepared: Prepared, endpoint: End
     // Bun's default five-minute deadline terminates the event stream used by long-running sessions.
     fetch: noTimeoutFetch,
   })
+  const requestedEffort = input.effort !== undefined ? Effort.normalizeEffortID(input.effort) : undefined
   const explicit = parseRunModel(input.model)
   const location = { directory: prepared.directory }
   const worktree =
@@ -107,7 +115,28 @@ async function execute(input: RunCommandInput, prepared: Prepared, endpoint: End
     prepare: async (next) => {
       if (explicit?.variant && !next.model)
         throw new RunTargetError("Cannot select a variant before selecting a model", next.session?.id)
-      return { model: next.model, agent: next.agent }
+      const targetVariant = requestedEffort ?? explicit?.variant
+      if (!targetVariant) return { model: next.model, agent: next.agent }
+
+      let model = next.model
+      if (!model) {
+        const [agents, defaultModel, models] = await Promise.all([
+          next.client.agent.list({ location: next.location }),
+          next.client.model.default({ location: next.location }),
+          next.client.model.list({ location: next.location }),
+        ])
+        const activeAgent =
+          agents.data.find((a) => a.id === next.agent) ??
+          agents.data.find((a) => a.mode !== "subagent" && !a.hidden)
+        const enabledModels = models.data.filter((item) => item.enabled)
+        const picked = activeAgent?.model ?? defaultModel.data ?? enabledModels[0]
+        if (!picked) {
+          throw new RunTargetError("Cannot select an effort profile before selecting a model", next.session?.id)
+        }
+        model = { providerID: picked.providerID, id: picked.id }
+      }
+
+      return { model: { ...model, variant: targetVariant }, agent: next.agent }
     },
   }).catch((error) => {
     if (!(error instanceof RunTargetError)) throw error
@@ -123,6 +152,9 @@ async function execute(input: RunCommandInput, prepared: Prepared, endpoint: End
   const archived = input.archived && (!target.resume || input.fork) ? true : undefined
   if (title !== undefined || archived) {
     await client.session.update({ sessionID: target.session.id, title, archived })
+  }
+  if (input.megaThink) {
+    await client.rpc(MegaThink.Definition).set({ sessionID: target.session.id, enabled: true })
   }
 
   await runNonInteractivePrompt({

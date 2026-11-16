@@ -172,8 +172,13 @@ export function createFetch(override?: FetchHandler, events?: ReturnType<typeof 
     if (url.pathname === "/session") return json([])
     if (url.pathname === "/vcs") return json({ branch: "main" })
     if (url.pathname === "/api/experimental/migration/v1") return json({ status: "completed" })
-    // The prompt footer reads the routed session's goal from the goal plugin's RPC; no fixture sets one.
+    // The prompt footer reads the routed session's goal and mega-think state from internal plugin RPCs.
     if (url.pathname === "/api/rpc/xall.goal/get") return json({ output: null })
+    if (url.pathname === "/api/rpc/xall.mega_think/get") return json({ output: null })
+    if (url.pathname === "/api/rpc/xall.mega_think/set") {
+      const body = (await request.json().catch(() => ({}))) as { input?: { enabled?: boolean } }
+      return json({ output: { enabled: Boolean(body?.input?.enabled), updatedAt: Date.now() } })
+    }
     throw new Error(`unexpected request: ${url.pathname}`)
   }
   fetch.preconnect = () => {}

@@ -4,12 +4,14 @@ import { createSimpleContext } from "./helper"
 export interface Args {
   model?: string
   agent?: string
+  effort?: string
   prompt?: string
   continue?: boolean
   sessionID?: string
   newSessionID?: string
   fork?: boolean
   auto?: boolean
+  megaThink?: boolean
 }
 
 export const { use: useArgs, provider: ArgsProvider } = createSimpleContext({

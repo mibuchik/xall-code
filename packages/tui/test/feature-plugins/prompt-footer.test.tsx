@@ -3,7 +3,9 @@ import { expect, test } from "bun:test"
 import { RGBA, TextRenderable, type Renderable } from "@opentui/core"
 import { testRender } from "@opentui/solid"
 import type { Context } from "@xall-ai/plugin/tui/context"
+import { MegaThink } from "@xall-ai/schema/mega-think"
 import { createSignal } from "solid-js"
+import { LocalContext, type useLocal } from "../../src/context/local"
 import { PromptFooter } from "../../src/feature-plugins/prompt/footer"
 
 test("prompt footer separates simultaneous subagent, shell, and usage status", async () => {
@@ -236,6 +238,99 @@ test("prompt footer shows the session's goal without its objective and opens it 
     change("session", null)
     await app.renderOnce()
     expect(app.captureCharFrame()).not.toContain("goal")
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("prompt footer displays ◈ mega-think for session RPC state, live changes, and home draft", async () => {
+  const accent = RGBA.fromInts(100, 180, 255)
+  const muted = RGBA.fromInts(100, 100, 100)
+  const [draft, setDraft] = createSignal(true)
+  const [sessionID, setSessionID] = createSignal<string | undefined>(undefined)
+  const dispatched: string[] = []
+  const changed: ((event: { data: { sessionID: string; state: MegaThink.State | null } }) => void)[] = []
+
+  const localValue = {
+    megaThink: {
+      draft,
+      pendingSessionID: () => undefined,
+      setDraft,
+      toggleDraft: () => setDraft((prev) => !prev),
+      transferDraftToSession: () => false,
+      clearPending: () => {},
+      restoreDraft: () => {},
+    },
+  } as unknown as ReturnType<typeof useLocal>
+
+  const context = {
+    location: { directory: "/workspace" },
+    theme: {
+      text: {
+        base: RGBA.fromInts(220, 220, 220),
+        muted,
+        feedback: { info: { base: accent } },
+      },
+    },
+    keymap: {
+      shortcuts: () => [],
+      dispatch: (id: string) => dispatched.push(id),
+    },
+    client: {
+      rpc: (def: { id: string }) => ({
+        get: () => Promise.resolve(def.id === MegaThink.Definition.id ? { enabled: true, updatedAt: 1 } : null),
+        events: {
+          on: (_name: string, handler: (typeof changed)[number]) => {
+            if (def.id === MegaThink.Definition.id) changed.push(handler)
+            return () => {}
+          },
+        },
+      }),
+    },
+    data: {
+      on: () => () => {},
+      session: {
+        family: () => (sessionID() ? [sessionID()!] : []),
+        status: () => "idle",
+        get: () => ({ id: "session", location: { directory: "/workspace" } }),
+        cost: () => 0,
+        message: { list: () => [] },
+      },
+      shell: { list: () => [] },
+      location: { model: { list: () => [] } },
+    },
+  } as unknown as Context
+
+  const app = await testRender(
+    () => (
+      <LocalContext.Provider value={localValue}>
+        <PromptFooter context={context} sessionID={sessionID()} mode="normal" showDetails={true} />
+      </LocalContext.Provider>
+    ),
+    { width: 80, height: 2 },
+  )
+
+  try {
+    await app.renderOnce()
+    expect(app.captureCharFrame()).toContain("◈ mega-think")
+    expect(findText(app.renderer.root, "◈ mega-think")?.fg.toInts()).toEqual(accent.toInts())
+
+    await app.mockMouse.click(2, 0)
+    expect(dispatched).toEqual(["mega_think.toggle"])
+
+    setDraft(false)
+    await app.renderOnce()
+    expect(app.captureCharFrame()).not.toContain("mega-think")
+
+    // Switching to an active session reads MegaThink RPC state and listens for updates.
+    setSessionID("session")
+    await Promise.resolve()
+    await app.renderOnce()
+    expect(app.captureCharFrame()).toContain("◈ mega-think")
+
+    changed.forEach((handler) => handler({ data: { sessionID: "session", state: null } }))
+    await app.renderOnce()
+    expect(app.captureCharFrame()).not.toContain("mega-think")
   } finally {
     app.renderer.destroy()
   }

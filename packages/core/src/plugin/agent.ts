@@ -65,7 +65,7 @@ export const Plugin = define({
         item.name = Agent.Name.make("LeM Fast")
         item.description = "Low-latency local mode using xallmi-lem without extended thinking."
         item.mode = "primary"
-        item.model = Model.Ref.parse("ollama/xallmi-lem:latest#none")
+        item.model = Model.Ref.parse("ollama/xallmi-lem:latest#ultra_low")
         item.permissions.push({ action: "question", resource: "*", effect: "allow" })
       })
 
@@ -81,7 +81,7 @@ export const Plugin = define({
         item.name = Agent.Name.make("IoN")
         item.description = "Heavyweight reasoning and review agent powered by xallbi-ion."
         item.mode = "primary"
-        item.model = Model.Ref.parse("ollama/xallbi-ion:latest")
+        item.model = Model.Ref.parse("ollama/xallbi-ion:latest#high")
         item.permissions.push({ action: "question", resource: "*", effect: "allow" })
       })
 
