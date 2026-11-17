@@ -216,6 +216,28 @@ const replaceMedia = (
 const sameParts = (next: ReadonlyArray<ContentPart>, previous: ReadonlyArray<ContentPart>) =>
   next.every((part, index) => part === previous[index])
 
+function anchorRegexPattern(pattern: string): string {
+  if (pattern.length === 0) return pattern
+  const prefix = pattern.startsWith("^") ? "" : "^.*"
+  const hasTrailingAnchor = pattern.endsWith("$") && !pattern.endsWith("\\$")
+  const suffix = hasTrailingAnchor ? "" : ".*$"
+  return prefix === "" && suffix === "" ? pattern : `${prefix}${pattern}${suffix}`
+}
+
+function anchorJsonSchemaPatterns<T>(schema: T): T {
+  if (Array.isArray(schema)) return schema.map(anchorJsonSchemaPatterns) as T
+  if (typeof schema !== "object" || schema === null) return schema
+  let changed = false
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(schema)) {
+    const next =
+      key === "pattern" && typeof value === "string" ? anchorRegexPattern(value) : anchorJsonSchemaPatterns(value)
+    if (next !== value) changed = true
+    out[key] = next
+  }
+  return (changed ? out : schema) as T
+}
+
 export const unsupportedParts = (
   messages: LLMRequest["messages"],
   capabilities: Model.Capabilities,
@@ -350,6 +372,8 @@ export const layer = Layer.effect(
         tools: Array.from(hooked, ([name, t]) => ({
           ...t,
           name,
+          inputSchema: anchorJsonSchemaPatterns(t.inputSchema),
+          ...(t.outputSchema === undefined ? {} : { outputSchema: anchorJsonSchemaPatterns(t.outputSchema) }),
           freeform: t.freeform && model.capabilities.freeform?.includes(t.freeform.type) ? t.freeform : undefined,
         })),
         toolChoice: input.toolChoice,

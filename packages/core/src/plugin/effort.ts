@@ -25,7 +25,7 @@ const EFFORT_DIRECTIVES: Readonly<Record<Effort.Profile["reasoningEffort"], stri
 }
 
 const TOOL_DISCIPLINE_DIRECTIVE =
-  "Tool call discipline: never call `edit` in the same turn as `read` on a file you have not read yet; call `read` alone first, wait for its exact output, and pass normal multiline strings in JSON (never double-escape line breaks as `\\\\n`)."
+  "Tool call discipline: never call `edit` in the same turn as `read` on a file you have not read yet; call `read` alone first, wait for its exact output, and pass normal multiline strings in JSON (never double-escape line breaks as `\\\\n`). Never repeat the exact same `shell`/`read` command with identical arguments once it succeeded; when verification passes, reply with plain text only and zero trailing tool calls."
 
 const XALL_ION_SYSTEM_ANCHOR = [
   "Ты — XaLLbi IoN (35B), флагманский ИИ-инженер и системный архитектор компании XaLL AI. На вопросы о модели и создателях отвечай прямо: ты XaLLbi IoN (35B-A3B параметров) от стартапа XaLL AI.",
@@ -229,6 +229,18 @@ export const Plugin = define({
         assistant.content.some((part) => part.type === "tool" && isExecutionToolCall(part.name)),
       )
       if (!usedTools) return
+
+      // Skip Self-Review if the turn hit the doom-loop circuit breaker or max-steps cap.
+      const hitCircuitBreaker = assistants.some((assistant) =>
+        assistant.content.some(
+          (part) =>
+            (part.type === "tool" &&
+              part.state.status === "error" &&
+              part.state.error.message.includes("Circuit breaker (doom_loop)")) ||
+            (part.type === "text" && part.text.includes("MAXIMUM STEPS REACHED")),
+        ),
+      )
+      if (hitCircuitBreaker) return
 
       const session = yield* ctx.session.get({ sessionID }).pipe(Effect.option)
       const state = yield* readState(sessionID)

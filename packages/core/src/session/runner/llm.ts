@@ -31,6 +31,7 @@ import { StepFailedError } from "../error.js"
 import { SessionRunnerRetry } from "./retry.js"
 import { SessionStep } from "./step.js"
 import { PersistentPty } from "../../persistent-pty/index.js"
+import { Tool } from "../../tool.js"
 import { ToolOutput } from "../../tool-output.js"
 import { Plugin } from "../../plugin.js"
 import { PluginHooks } from "../../plugin/hooks.js"
@@ -44,9 +45,56 @@ const RECOVER_EMPTY_AFTER_REASONING = `${RECOVERY_PREFIX} Your previous response
 const RECOVER_EMPTY_RESPONSE = `${RECOVERY_PREFIX} Your previous turn returned an empty response. Respond directly or invoke the needed tool.</system-reminder>`
 const RECOVER_PSEUDO_TOOL_CALL = `${RECOVERY_PREFIX} You wrote tool-call markup as plain text instead of calling a tool. Invoke the actual tool via function calling now.</system-reminder>`
 
+const DOOM_LOOP_THRESHOLD = 3
+const DOOM_LOOP_TOOL_ERROR =
+  "Circuit breaker (doom_loop): this exact tool call with identical arguments has already run consecutively and was blocked on the 3rd repeat. Do NOT repeat the same command/tool call again; conclude with your final answer or take a genuinely different step."
+const DOOM_LOOP_STOP_PROMPT =
+  "<system-reminder>[xall-loop-breaker]\nIdentical tool calls were repeated 3 times in a row and tools are now disabled for this step. Summarize the verified outcome or answer the user directly in plain text (with zero tool calls and zero <system-reminder> tags).\n</system-reminder>"
+
 const PSEUDO_TOOL_CALL_RE = /<(?:tool_call|function=|invoke\b|\/tool_call>)|<\|tool_calls?_begin\|>/i
 const THINK_BLOCK_RE = /<think>[\s\S]*?(?:<\/think>|$)/gi
-const LOCAL_RECOVERY_PROVIDERS = new Set(["ollama", "lmstudio", "llama.cpp", "vllm"])
+const LOCAL_RECOVERY_PROVIDERS = new Set(["ollama", "xall-turbo", "lmstudio", "llama.cpp", "vllm"])
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`
+  if (typeof value === "object" && value !== null) {
+    const entries = Object.entries(value)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`)
+    return `{${entries.join(",")}}`
+  }
+  return JSON.stringify(value) ?? "null"
+}
+
+export function canonicalToolCallKey(name: string, input: unknown): string {
+  return `${name.toLowerCase()}:${canonicalJson(input)}`
+}
+
+function collectTurnToolCallKeys(messages: ReadonlyArray<SessionMessage.Info>): string[] {
+  const lastUserIdx = messages.findLastIndex((m) => m.type === "user")
+  const slice = lastUserIdx === -1 ? messages : messages.slice(lastUserIdx + 1)
+  const keys: string[] = []
+  for (const msg of slice) {
+    if (msg.type !== "assistant") continue
+    for (const part of msg.content) {
+      if (part.type !== "tool") continue
+      const rawInput = part.state.status === "streaming" ? part.state.input : part.state.input
+      keys.push(canonicalToolCallKey(part.name, rawInput))
+    }
+  }
+  return keys
+}
+
+function countTrailingIdentical(keys: ReadonlyArray<string>, candidate?: string): number {
+  const target = candidate ?? keys.at(-1)
+  if (target === undefined) return 0
+  let count = candidate === undefined ? 0 : 1
+  for (let i = keys.length - 1; i >= 0; i--) {
+    if (keys[i] === target) count++
+    else break
+  }
+  return count
+}
 
 function stripThinkMarkup(text: string): string {
   return text.replace(THINK_BLOCK_RE, "").replace(/<\/?think>/gi, "").trim()
@@ -334,6 +382,9 @@ const layer = Layer.effect(
         const megaThinkEnabled = yield* readMegaThinkEnabled(db, sessionID)
         const maxSteps = effectiveStepLimit(loaded.agent.info.steps, loaded.model.ref.variant, megaThinkEnabled)
         const stepLimitReached = maxSteps !== undefined && step >= maxSteps
+        const priorToolKeys = collectTurnToolCallKeys(loaded.messages)
+        const doomLoopReached = countTrailingIdentical(priorToolKeys) >= DOOM_LOOP_THRESHOLD
+        const stepToolKeys = [...priorToolKeys]
         const transcript = SessionModelRequest.baseTranscript({
           agent: loaded.agent.info,
           model: loaded.model,
@@ -350,9 +401,11 @@ const layer = Layer.effect(
             system: transcript.system,
             messages: stepLimitReached
               ? [...transcript.messages, Message.assistant(MAX_STEPS_PROMPT)]
-              : transcript.messages,
+              : doomLoopReached
+                ? [...transcript.messages, Message.user(DOOM_LOOP_STOP_PROMPT)]
+                : transcript.messages,
             // Keep tool definitions on the final Step to preserve the provider's cached prefix.
-            toolChoice: stepLimitReached ? "none" : undefined,
+            toolChoice: stepLimitReached || doomLoopReached ? "none" : undefined,
             webSocket: "session",
             inputTokens: estimate,
           })
@@ -378,7 +431,17 @@ const layer = Layer.effect(
           prepared: {
             ...prepared,
             // A tool call can arrive during a reload; its permission check reads the session's agent.
-            executeTool: (call) => plugins.awaitActivation.pipe(Effect.andThen(prepared.executeTool(call))),
+            executeTool: (call) => {
+              const streak = countTrailingIdentical(
+                stepToolKeys,
+                canonicalToolCallKey(call.call.name, call.call.input),
+              )
+              stepToolKeys.push(canonicalToolCallKey(call.call.name, call.call.input))
+              if (streak >= DOOM_LOOP_THRESHOLD) {
+                return Effect.fail(new Tool.Error({ message: DOOM_LOOP_TOOL_ERROR }))
+              }
+              return plugins.awaitActivation.pipe(Effect.andThen(prepared.executeTool(call)))
+            },
           },
           retryAttempt,
           retry: (cause, error, proposed) =>

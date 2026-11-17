@@ -101,14 +101,14 @@ describe("Effort profiles schema & step budgets", () => {
     expect(lemOverUltra).toMatchObject({
       id: "over_ultra",
       reasoningEffort: "xhigh",
-      temperature: 0.12,
+      temperature: 0.18,
       maxTokens: 8192,
       maxSteps: 42,
       prePlan: true,
       selfReview: true,
       megaThink: false,
     })
-    expect(ionOverUltra?.temperature).toBe(0.18)
+    expect(ionOverUltra?.temperature).toBe(0.2)
     expect(ionUltraLow?.maxTokens).toBe(3072)
 
     const megaOverride = Effort.resolveEffective({
@@ -210,7 +210,7 @@ describe("EffortPlugin & /mega-think integration", () => {
 
       // 3 calls total: step 1 (tool), step 2 (answer), step 3 (one-shot Self-Review).
       expect(seen).toHaveLength(3)
-      expect(seen[0]?.temperature).toBe(0.15)
+      expect(seen[0]?.temperature).toBe(0.18)
       expect(seen[0]?.maxTokens).toBe(6144)
       const systemText = seen[0]?.system.map((part) => part.text).join("\n") ?? ""
       expect(systemText).toContain("Execution Phase: Pre-Plan")
@@ -250,6 +250,49 @@ describe("EffortPlugin & /mega-think integration", () => {
       expect((yield* readMegaThink(session.id))?.enabled).toBe(true)
       yield* sessions.remove(session.id)
       expect(yield* readMegaThink(session.id)).toBeUndefined()
+    }),
+  )
+
+  it.live("breaks identical repeated tool-call doom loops in <= 4 steps and anchors tool JSON schema patterns", () =>
+    Effect.gen(function* () {
+      const seen: LLMRequest[] = []
+      let step = 0
+      yield* TestLLM.Test.use((llm) =>
+        llm.serve((request) => {
+          seen.push(request)
+          step++
+          if (request.toolChoice?.type === "none") {
+            return TestLLM.text("Stopped repeating and concluding cleanly.", "loop-broken")
+          }
+          return TestLLM.toolCall(`loop-${step}`, "read", { path: "nonexistent_repeat.py" })
+        }),
+      )
+      const sessions = yield* Session.Service
+      const session = yield* createSession("over_ultra")
+
+      yield* sessions.prompt({ sessionID: session.id, text: "Check nonexistent_repeat.py" })
+      yield* sessions.wait(session.id)
+
+      // Instead of running 42+42=84 steps, circuit-breaker stops after 3 identical calls + 1 final text step (4 total, no Self-Review re-trigger).
+      expect(seen).toHaveLength(4)
+      expect(seen[3]?.toolChoice).toEqual({ type: "none" })
+
+      // Every JSON schema pattern sent to providers must start with ^ and end with $ (for llama-server grammar compatibility).
+      const collectUnanchored = (val: unknown, out: string[] = []): string[] => {
+        if (Array.isArray(val)) {
+          for (const item of val) collectUnanchored(item, out)
+        } else if (typeof val === "object" && val !== null) {
+          for (const [k, v] of Object.entries(val)) {
+            if (k === "pattern" && typeof v === "string") {
+              if (!v.startsWith("^") || !v.endsWith("$")) out.push(v)
+            } else {
+              collectUnanchored(v, out)
+            }
+          }
+        }
+        return out
+      }
+      expect(collectUnanchored(seen[0]?.tools)).toEqual([])
     }),
   )
 })
