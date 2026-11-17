@@ -457,6 +457,13 @@ describe("EditTool", () => {
                 message: `${missed}\n\nnewString is already in the file, so this edit may already be applied.`,
               },
             })
+            expect(yield* miss("  const value = a()\\n  return value + 1", "  return value + 2")).toEqual({
+              status: "error",
+              error: {
+                type: "tool.execution",
+                message: `${missed}\n\noldString contains literal \\n escape sequences instead of real line breaks. Pass actual line breaks in the JSON string (do not double-escape as \\\\n).`,
+              },
+            })
             expect(yield* miss("nothing like it", "anything")).toEqual({
               status: "error",
               error: { type: "tool.execution", message: missed },

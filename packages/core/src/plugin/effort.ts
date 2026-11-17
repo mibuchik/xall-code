@@ -14,7 +14,7 @@ const decodeState = Schema.decodeUnknownOption(MegaThink.State)
 const REVIEWED_PREFIX = "reviewed:"
 
 const EFFORT_DIRECTIVES: Readonly<Record<Effort.Profile["reasoningEffort"], string>> = {
-  none: "Reasoning depth (none): keep answers concise and direct; do not emit unnecessary `<think>` speculation.",
+  none: "Reasoning depth (none): keep any thinking to at most 1-2 brief sentences (or skip if disabled) and act immediately without repeating the prompt.",
   minimal: "Reasoning depth (minimal): keep reasoning brief (1-3 key checks), solve directly and verify.",
   medium: "Reasoning depth (medium): solve straightforward edits directly; check edge cases on complex changes.",
   high: "Reasoning depth (high): verify types, null/empty inputs, error paths, and module contracts before editing.",
@@ -22,6 +22,9 @@ const EFFORT_DIRECTIVES: Readonly<Record<Effort.Profile["reasoningEffort"], stri
   xhigh:
     "Reasoning depth (xhigh): perform thorough invariant, race-condition, resource-leak, and edge-case analysis before final edits.",
 }
+
+const TOOL_DISCIPLINE_DIRECTIVE =
+  "Tool call discipline: never call `edit` in the same turn as `read` on a file you have not read yet; call `read` alone first, wait for its exact output, and pass normal multiline strings in JSON (never double-escape line breaks as `\\\\n`)."
 
 const PRE_PLAN_DIRECTIVE = [
   "# Execution Phase: Pre-Plan",
@@ -117,7 +120,7 @@ export const Plugin = define({
             ? Math.min(currentMax, effective.maxTokens)
             : effective.maxTokens
 
-        const sections = [EFFORT_DIRECTIVES[effective.reasoningEffort]]
+        const sections = [EFFORT_DIRECTIVES[effective.reasoningEffort], TOOL_DISCIPLINE_DIRECTIVE]
         if (effective.megaThink) {
           sections.push(MEGA_THINK_DIRECTIVE)
         } else if (effective.prePlan) {

@@ -97,6 +97,7 @@ describe("Effort profiles schema & step budgets", () => {
 
     const lemOverUltra = Effort.resolveEffective({ variant: "over_ultra", modelID: "xallmi-lem:latest" })
     const ionOverUltra = Effort.resolveEffective({ variant: "over_ultra", modelID: "xallbi-ion:latest" })
+    const ionUltraLow = Effort.resolveEffective({ variant: "ultra_low", modelID: "xallbi-ion:latest" })
     expect(lemOverUltra).toMatchObject({
       id: "over_ultra",
       reasoningEffort: "xhigh",
@@ -107,7 +108,8 @@ describe("Effort profiles schema & step budgets", () => {
       selfReview: true,
       megaThink: false,
     })
-    expect(ionOverUltra?.temperature).toBe(0.08)
+    expect(ionOverUltra?.temperature).toBe(0.32)
+    expect(ionUltraLow?.maxTokens).toBe(3072)
 
     const megaOverride = Effort.resolveEffective({
       variant: "ultra_low",

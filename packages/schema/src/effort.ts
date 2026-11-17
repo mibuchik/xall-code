@@ -32,7 +32,7 @@ export const PROFILES: Readonly<Record<EffortID, Profile>> = {
     badge: "fast, no think",
     reasoningEffort: "none",
     lemTemperature: 0.1,
-    ionTemperature: 0.1,
+    ionTemperature: 0.35,
     maxTokens: 1024,
     maxSteps: 8,
     prePlan: false,
@@ -46,7 +46,7 @@ export const PROFILES: Readonly<Record<EffortID, Profile>> = {
     badge: "minimal think",
     reasoningEffort: "minimal",
     lemTemperature: 0.15,
-    ionTemperature: 0.12,
+    ionTemperature: 0.38,
     maxTokens: 1536,
     maxSteps: 12,
     prePlan: false,
@@ -60,7 +60,7 @@ export const PROFILES: Readonly<Record<EffortID, Profile>> = {
     badge: "balanced",
     reasoningEffort: "medium",
     lemTemperature: 0.2,
-    ionTemperature: 0.15,
+    ionTemperature: 0.4,
     maxTokens: 2560,
     maxSteps: 20,
     prePlan: false,
@@ -74,7 +74,7 @@ export const PROFILES: Readonly<Record<EffortID, Profile>> = {
     badge: "deep think",
     reasoningEffort: "high",
     lemTemperature: 0.2,
-    ionTemperature: 0.15,
+    ionTemperature: 0.4,
     maxTokens: 4096,
     maxSteps: 24,
     prePlan: false,
@@ -88,7 +88,7 @@ export const PROFILES: Readonly<Record<EffortID, Profile>> = {
     badge: "pre-plan + high",
     reasoningEffort: "high",
     lemTemperature: 0.18,
-    ionTemperature: 0.12,
+    ionTemperature: 0.38,
     maxTokens: 4096,
     maxSteps: 28,
     prePlan: true,
@@ -102,7 +102,7 @@ export const PROFILES: Readonly<Record<EffortID, Profile>> = {
     badge: "pre-plan + self-review",
     reasoningEffort: "max",
     lemTemperature: 0.15,
-    ionTemperature: 0.1,
+    ionTemperature: 0.35,
     maxTokens: 6144,
     maxSteps: 34,
     prePlan: true,
@@ -116,7 +116,7 @@ export const PROFILES: Readonly<Record<EffortID, Profile>> = {
     badge: "xhigh max budget",
     reasoningEffort: "xhigh",
     lemTemperature: 0.12,
-    ionTemperature: 0.08,
+    ionTemperature: 0.32,
     maxTokens: 8192,
     maxSteps: 42,
     prePlan: true,
@@ -178,6 +178,8 @@ export interface EffectiveProfile {
 
 const MEGA_THINK_MIN_TOKENS = 6144
 const MEGA_THINK_MIN_STEPS = 34
+const ION_FAST_MIN_TOKENS = 3072
+const ION_DEEP_MIN_TOKENS = 6144
 
 /**
  * Resolves runtime execution parameters for an active effort variant and/or `/mega-think` toggle.
@@ -195,13 +197,16 @@ export function resolveEffective(input: {
   const base = hasEffort ? PROFILES[input.variant] : PROFILES.high
   const isIon = (input.modelID ?? "").toLowerCase().includes("ion")
   const baseTemp = isIon ? base.ionTemperature : base.lemTemperature
+  const baseMaxTokens = isIon
+    ? Math.max(base.maxTokens, base.nativeThink ? ION_DEEP_MIN_TOKENS : ION_FAST_MIN_TOKENS)
+    : base.maxTokens
 
   if (!megaThink) {
     return {
       id: base.id,
       reasoningEffort: base.reasoningEffort,
       temperature: baseTemp,
-      maxTokens: base.maxTokens,
+      maxTokens: baseMaxTokens,
       maxSteps: base.maxSteps,
       prePlan: base.prePlan,
       selfReview: base.selfReview,
@@ -212,8 +217,8 @@ export function resolveEffective(input: {
   return {
     id: base.id,
     reasoningEffort: "xhigh",
-    temperature: Math.min(baseTemp, isIon ? 0.1 : 0.15),
-    maxTokens: Math.max(base.maxTokens, MEGA_THINK_MIN_TOKENS),
+    temperature: Math.min(baseTemp, isIon ? 0.32 : 0.15),
+    maxTokens: Math.max(baseMaxTokens, MEGA_THINK_MIN_TOKENS),
     maxSteps: Math.max(base.maxSteps, MEGA_THINK_MIN_STEPS),
     prePlan: true,
     selfReview: true,
