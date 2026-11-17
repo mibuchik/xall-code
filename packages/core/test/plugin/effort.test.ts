@@ -108,7 +108,7 @@ describe("Effort profiles schema & step budgets", () => {
       selfReview: true,
       megaThink: false,
     })
-    expect(ionOverUltra?.temperature).toBe(0.55)
+    expect(ionOverUltra?.temperature).toBe(0.18)
     expect(ionUltraLow?.maxTokens).toBe(3072)
 
     const megaOverride = Effort.resolveEffective({
@@ -180,10 +180,10 @@ describe("EffortPlugin & /mega-think integration", () => {
       yield* sessions.wait(session.id)
 
       expect(seen).toHaveLength(1)
-      expect(seen[0]?.temperature).toBe(0.6)
+      expect(seen[0]?.temperature).toBe(0.25)
       expect(seen[0]?.maxTokens).toBe(6144)
       const systemText = seen[0]?.system.map((part) => part.text).join("\n") ?? ""
-      expect(systemText).toContain("XaLLbi IoN (30B)")
+      expect(systemText).toContain("XaLLbi IoN (35B)")
       expect(systemText).toContain("websearch")
       expect(systemText).toContain("давайте разберёмся")
     }),
