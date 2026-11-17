@@ -55,16 +55,16 @@ const PRE_PLAN_DIRECTIVE = [
 ].join("\n")
 
 const MEGA_THINK_DIRECTIVE = [
-  "# Execution Mode: Mega Think (Deep Analysis + Verification)",
+  "# Execution Mode: Mega Think (Multi-Hypothesis + Red-Green Verification)",
   "Before editing code:",
-  "1. Break the task into invariants, failure modes (null/empty inputs, races, timeouts, API mismatches), and boundary conditions.",
-  "2. Backtrack fragile assumptions and choose the deepest, cleanest root-cause design.",
-  "3. Verify every claim, symbol, and change via `read`, `grep`, and `shell` tests/typechecks.",
+  "1. Formulate 2-3 competing root-cause hypotheses and check invariants, races, resource leaks, and boundary conditions.",
+  "2. Where feasible, reproduce the bug or write a failing check first (Red), apply the cleanest root-cause fix, and prove Green via `shell`.",
+  "3. Verify every external API (`websearch`/`webfetch`), symbol (`read`/`grep`), and typecheck before concluding.",
 ].join("\n")
 
 const SELF_REVIEW_DIRECTIVE = [
-  "# Verification Gate: Self-Review",
-  "Before concluding after code edits, audit your diff and test output for missed edge cases, regressions, duplicated logic, or unverified claims.",
+  "# Verification Gate: Adversarial Self-Review",
+  "Before concluding after code edits, run an adversarial audit on your diff and test output for nulls, empty inputs, concurrency races, off-by-one bounds, or unverified claims.",
 ].join("\n")
 
 const SELF_REVIEW_PROMPT = [

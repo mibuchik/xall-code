@@ -108,7 +108,7 @@ describe("Effort profiles schema & step budgets", () => {
       selfReview: true,
       megaThink: false,
     })
-    expect(ionOverUltra?.temperature).toBe(0.32)
+    expect(ionOverUltra?.temperature).toBe(0.55)
     expect(ionUltraLow?.maxTokens).toBe(3072)
 
     const megaOverride = Effort.resolveEffective({
@@ -160,7 +160,7 @@ describe("EffortPlugin & /mega-think integration", () => {
       expect(systemText).toContain("XaLLmi LeM (9B)")
       expect(systemText).toContain("Reasoning depth (none)")
       expect(systemText).not.toContain("Execution Phase: Pre-Plan")
-      expect(systemText).not.toContain("Verification Gate: Self-Review")
+      expect(systemText).not.toContain("Verification Gate:")
     }),
   )
 
@@ -180,7 +180,7 @@ describe("EffortPlugin & /mega-think integration", () => {
       yield* sessions.wait(session.id)
 
       expect(seen).toHaveLength(1)
-      expect(seen[0]?.temperature).toBe(0.4)
+      expect(seen[0]?.temperature).toBe(0.6)
       expect(seen[0]?.maxTokens).toBe(6144)
       const systemText = seen[0]?.system.map((part) => part.text).join("\n") ?? ""
       expect(systemText).toContain("XaLLbi IoN (30B)")
@@ -214,7 +214,7 @@ describe("EffortPlugin & /mega-think integration", () => {
       expect(seen[0]?.maxTokens).toBe(6144)
       const systemText = seen[0]?.system.map((part) => part.text).join("\n") ?? ""
       expect(systemText).toContain("Execution Phase: Pre-Plan")
-      expect(systemText).toContain("Verification Gate: Self-Review")
+      expect(systemText).toContain("Verification Gate: Adversarial Self-Review")
       expect(JSON.stringify(seen[2]?.messages.at(-1))).toContain("[xall-self-review]")
     }),
   )
@@ -241,7 +241,7 @@ describe("EffortPlugin & /mega-think integration", () => {
       expect(seen[0]?.maxTokens).toBe(6144)
       const systemText = seen[0]?.system.map((part) => part.text).join("\n") ?? ""
       expect(systemText).toContain("Execution Mode: Mega Think")
-      expect(systemText).toContain("Verification Gate: Self-Review")
+      expect(systemText).toContain("Verification Gate: Adversarial Self-Review")
 
       yield* sessions.command({ sessionID: session.id, command: "mega-think", text: "off" })
       expect(yield* readMegaThink(session.id)).toBeUndefined()
