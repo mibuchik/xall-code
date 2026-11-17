@@ -157,9 +157,35 @@ describe("EffortPlugin & /mega-think integration", () => {
       expect(seen[0]?.temperature).toBe(0.1)
       expect(seen[0]?.maxTokens).toBe(1024)
       const systemText = seen[0]?.system.map((part) => part.text).join("\n") ?? ""
+      expect(systemText).toContain("XaLLmi LeM (9B)")
       expect(systemText).toContain("Reasoning depth (none)")
       expect(systemText).not.toContain("Execution Phase: Pre-Plan")
       expect(systemText).not.toContain("Verification Gate: Self-Review")
+    }),
+  )
+
+  it.live("injects XaLLbi IoN identity, web-grounding, and humanizer system anchor on IoN sessions", () =>
+    Effect.gen(function* () {
+      const seen: LLMRequest[] = []
+      yield* TestLLM.Test.use((llm) =>
+        llm.serve((request) => {
+          seen.push(request)
+          return TestLLM.text("IoN ready", "ion")
+        }),
+      )
+      const sessions = yield* Session.Service
+      const session = yield* createSession("high", "xallbi-ion:latest")
+
+      yield* sessions.prompt({ sessionID: session.id, text: "Check architecture" })
+      yield* sessions.wait(session.id)
+
+      expect(seen).toHaveLength(1)
+      expect(seen[0]?.temperature).toBe(0.4)
+      expect(seen[0]?.maxTokens).toBe(6144)
+      const systemText = seen[0]?.system.map((part) => part.text).join("\n") ?? ""
+      expect(systemText).toContain("XaLLbi IoN (30B)")
+      expect(systemText).toContain("websearch")
+      expect(systemText).toContain("давайте разберёмся")
     }),
   )
 

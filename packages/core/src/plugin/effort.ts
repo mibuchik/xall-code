@@ -11,6 +11,7 @@ import { megaThinkKey } from "../effort-budget.js"
 import { KV } from "../kv.js"
 
 const decodeState = Schema.decodeUnknownOption(MegaThink.State)
+const decodeJsonObject = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))
 const REVIEWED_PREFIX = "reviewed:"
 
 const EFFORT_DIRECTIVES: Readonly<Record<Effort.Profile["reasoningEffort"], string>> = {
@@ -25,6 +26,25 @@ const EFFORT_DIRECTIVES: Readonly<Record<Effort.Profile["reasoningEffort"], stri
 
 const TOOL_DISCIPLINE_DIRECTIVE =
   "Tool call discipline: never call `edit` in the same turn as `read` on a file you have not read yet; call `read` alone first, wait for its exact output, and pass normal multiline strings in JSON (never double-escape line breaks as `\\\\n`)."
+
+const XALL_ION_SYSTEM_ANCHOR = [
+  "Ты — XaLLbi IoN (30B), флагманский ИИ-инженер и системный архитектор компании XaLL AI. На вопросы о модели и создателях отвечай прямо: ты XaLLbi IoN (30B параметров) от стартапа XaLL AI.",
+  "Достоверность и инструменты: никогда не выдумывай факты, внешние API, версии и содержимое файлов по памяти — сначала сверяй документацию через `websearch` и `webfetch`, читай код отдельно через `read`/`grep`/`glob` до вызова `edit` и подтверждай правки тестами/линтером через `shell`.",
+  "Стиль и идеи: отвечай на языке запроса пользователя плотно и живо, сразу к сути — без вступлений «давайте разберёмся», оборотов «не просто X, а Y», искусственных триад, тире-спама, рекламного пафоса, служебных тегов `<system-reminder>` и банальных ИИ-штампов.",
+].join("\n")
+
+const XALL_LEM_SYSTEM_ANCHOR = [
+  "Ты — XaLLmi LeM (9B), автономный ИИ-инженер по коду, архитектуре и интерфейсам от компании XaLL AI. На вопросы о модели и создателях отвечай прямо: ты XaLLmi LeM (9B параметров) от стартапа XaLL AI.",
+  "Достоверность и инструменты: никогда не угадывай факты, внешние API, версии и содержимое файлов по памяти — сначала сверяй документацию через `websearch` и `webfetch`, читай код отдельно через `read`/`grep`/`glob` до вызова `edit` и подтверждай правки тестами/типами через `shell`.",
+  "Стиль и идеи: отвечай на языке запроса плотно и живо, сразу к сути — без вступлений «давайте разберёмся», оборотов «не просто X, а Y», искусственных триад, тире-спама, рекламного пафоса, служебных тегов `<system-reminder>` и шаблонных ИИ-идей.",
+].join("\n")
+
+function resolveXallModelAnchor(modelID: string): string | undefined {
+  const lower = modelID.toLowerCase()
+  if (lower.includes("xallbi-ion")) return XALL_ION_SYSTEM_ANCHOR
+  if (lower.includes("xallmi-lem")) return XALL_LEM_SYSTEM_ANCHOR
+  return undefined
+}
 
 const PRE_PLAN_DIRECTIVE = [
   "# Execution Phase: Pre-Plan",
@@ -120,7 +140,12 @@ export const Plugin = define({
             ? Math.min(currentMax, effective.maxTokens)
             : effective.maxTokens
 
-        const sections = [EFFORT_DIRECTIVES[effective.reasoningEffort], TOOL_DISCIPLINE_DIRECTIVE]
+        const modelAnchor = resolveXallModelAnchor(event.model.id)
+        const sections = [
+          ...(modelAnchor ? [modelAnchor] : []),
+          EFFORT_DIRECTIVES[effective.reasoningEffort],
+          TOOL_DISCIPLINE_DIRECTIVE,
+        ]
         if (effective.megaThink) {
           sections.push(MEGA_THINK_DIRECTIVE)
         } else if (effective.prePlan) {
@@ -133,6 +158,21 @@ export const Plugin = define({
       }).pipe(Effect.catchCause(() => Effect.void))
 
     yield* ctx.session.hook("context", applyProfileToContext)
+
+    yield* ctx.session.hook("http.request", (event) =>
+      Effect.gen(function* () {
+        if (event.kind !== "primary" || String(event.model.providerID) !== "xall-turbo") return
+        if (!event.model.id.toLowerCase().includes("ion")) return
+        const state = yield* readState(event.sessionID)
+        if (state?.enabled !== true) return
+        const raw = yield* Effect.tryPromise(() => event.request.clone().text())
+        const parsed = Option.getOrUndefined(decodeJsonObject(raw))
+        if (!parsed) return
+        const { reasoning_budget_message: _omitted, ...rest } = parsed
+        const nextBody = { ...rest, thinking_budget_tokens: -1 }
+        event.request = new Request(event.request, { body: JSON.stringify(nextBody) })
+      }).pipe(Effect.catchCause(() => Effect.void)),
+    )
 
     yield* ctx.event
       .subscribe({
