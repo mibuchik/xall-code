@@ -1,15 +1,38 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/xall-logo-lockup-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/brand/xall-logo-lockup-light.svg" />
+    <img alt="XaLL AI" src="assets/brand/xall-logo-lockup-dark.svg" width="520" />
+  </picture>
+</p>
+
 # XaLL Code
 
-Автономный локальный ИИ-инженер в терминале (CLI + TUI) от **XaLL AI**, адаптированный под локальные модели (`XaLLmi LeM`, `XaLLbi IoN`) через Ollama.
+Local terminal coding agent (CLI and TUI) built by XaLL AI for `XaLLmi LeM` and `XaLLbi IoN`.
 
-## Возможности
+## Overview
 
-- **Профили XaLL AI из коробки:** `lem-code` (дефолт), `lem-fast`, `lem-think`, `ion` с локальными системными промптами и поддержкой `<think>`.
-- **Защита под RTX 3070 Ti 8 GB VRAM:** безопасный контекстный лимит (`32768`) и автоматическое обнаружение возможностей Ollama (`/api/tags`, `/api/show`, `tools`, `thinking`, `vision`).
-- **Инженерные предохранители ядра:** `read-before-edit` (запрет слепого редактирования непрочитанного файла), нормализация алиасов/параметров инструментов, восстановление после пустых `<think>`-ходов и подсказки проверки линтером/тестами.
-- **TUI + Headless CLI:** `xall` (интерактивный TUI), `xall run "<задача>"`, `xall models`, `xall stats`.
+XaLL Code connects to local inference backends (`xall-turbo`, `xall-api`, or Ollama) and ships with built-in model profiles, system prompts, and `<think>` block handling. It runs both as an interactive terminal UI (`xall`) and as a scriptable headless runner (`xall run`).
 
-## Быстрый старт
+Compute budgets can be tuned per run via `--effort` (`ultra_low`, `low`, `advanced`, `high`, `mega`, `ultra`, `over_ultra`) and `--mega-think`. For Ollama backends, the client queries `/api/tags` and `/api/show` automatically to detect context limits, tool calling, thinking, and vision support.
+
+The agent runtime includes file-safety and tool guardrails: it blocks edits to unread files (`read-before-edit`), normalizes tool argument aliases, recovers from empty `<think>` turns, and nudges verification through linters and tests after edits.
+
+## Usage
+
+```bash
+# Interactive TUI
+xall
+
+# Headless single-task run
+xall --standalone run --auto --effort high "Fix the failing unit test in parser.py"
+
+# List models and inspect session stats
+xall models
+xall stats
+```
+
+## Build from source
 
 ```bash
 bun install
