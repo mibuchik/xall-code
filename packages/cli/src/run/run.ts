@@ -154,7 +154,9 @@ async function execute(input: RunCommandInput, prepared: Prepared, endpoint: End
     await client.session.update({ sessionID: target.session.id, title, archived })
   }
   if (input.megaThink) {
-    await client.rpc(MegaThink.Definition).set({ sessionID: target.session.id, enabled: true })
+    await client
+      .rpc(MegaThink.Definition)
+      .set({ sessionID: target.session.id, enabled: true }, { location: target.location })
   }
 
   await runNonInteractivePrompt({

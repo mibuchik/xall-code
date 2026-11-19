@@ -5,7 +5,7 @@ import { tmpdir } from "../fixture/tmpdir"
 
 test("run --effort normalizes aliases, falls back to default model, and enables --mega-think before prompt", async () => {
   await using directory = await tmpdir()
-  const requests: { method: string; path: string; body?: unknown }[] = []
+  const requests: { method: string; path: string; directory: string | null; body?: unknown }[] = []
   const location = {
     directory: directory.path,
     project: { id: "project", directory: directory.path, canonical: directory.path },
@@ -16,7 +16,12 @@ test("run --effort normalizes aliases, falls back to default model, and enables 
     async fetch(request) {
       const url = new URL(request.url)
       const text = await request.text()
-      requests.push({ method: request.method, path: url.pathname, body: text ? JSON.parse(text) : undefined })
+      requests.push({
+        method: request.method,
+        path: url.pathname,
+        directory: url.searchParams.get("location[directory]"),
+        body: text ? JSON.parse(text) : undefined,
+      })
       if (url.pathname === "/api/info")
         return Response.json({ version: "test", pid: 0, urls: [], paths: { tmp: directory.path } })
       if (request.method === "GET" && url.pathname === "/api/location") return Response.json(location)
@@ -94,6 +99,7 @@ test("run --effort normalizes aliases, falls back to default model, and enables 
         },
       },
       megaThink: {
+        directory: directory.path,
         body: {
           input: { sessionID: "ses_effort", enabled: true },
         },

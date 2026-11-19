@@ -1,3 +1,4 @@
+import { Plugin } from "@xall-ai/core/plugin"
 import { Rpc } from "@xall-ai/core/rpc"
 import { RpcError, RpcInternalError } from "@xall-ai/protocol/errors"
 import { Effect } from "effect"
@@ -7,6 +8,7 @@ import { Api } from "../api"
 export const RpcHandler = HttpApiBuilder.group(Api, "server.rpc", (handlers) =>
   handlers.handle("rpc.call", ({ params, payload }) =>
     Effect.gen(function* () {
+      yield* Plugin.awaitActivation.pipe(Effect.timeoutOption("5 seconds"))
       const rpc = yield* Rpc.Service
       const output = yield* rpc.call(params.rpcID, params.method, payload.input)
       return output === undefined ? {} : { output }

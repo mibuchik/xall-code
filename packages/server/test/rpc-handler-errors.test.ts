@@ -74,3 +74,59 @@ for (const method of ["handler", "schema"] as const) {
     }),
   )
 }
+
+const SlowRpc = Rpc.define({
+  id: "slow.rpc",
+  methods: {
+    ping: { input: Schema.String, output: Schema.String },
+  },
+  events: {},
+})
+
+it.live("waits for async plugin activation before dispatching RPCs on a cold location", () =>
+  Effect.gen(function* () {
+    const directory = yield* tmpdirScoped()
+    const context = yield* Layer.build(
+      createEmbeddedRoutes({
+        database: { path: ":memory:" },
+        models: { fetch: false },
+        config: { directory: directory.path, project: false, content: "{}" },
+        fs: { filewatcher: false },
+      }).pipe(Layer.provide(HttpServer.layerServices)),
+    )
+    const sdk = Context.get(context, SdkPlugins.Service)
+    yield* sdk.register(
+      define({
+        id: "slow-rpc-plugin",
+        effect: (ctx) =>
+          Effect.sleep("80 millis").pipe(
+            Effect.andThen(
+              ctx.rpc.register(SlowRpc, {
+                ping: (value) => Effect.succeed(`pong:${value}`),
+              }),
+            ),
+            Effect.asVoid,
+            Effect.orDie,
+          ),
+      }),
+    )
+    const handler = Context.get(context, HttpRouter.HttpRouter)
+      .asHttpEffect()
+      .pipe(HttpEffect.toWebHandlerWith(context))
+    // Intentionally omit `pluginsLoaded(...)` to reproduce `xall --standalone run --session ... --mega-think`
+    // calling `/api/rpc/...` while background plugin activation is still in flight.
+    const url = new URL("/api/rpc/slow.rpc/ping", "http://opencode.local")
+    url.searchParams.set("location[directory]", directory.path)
+    const response = yield* Effect.promise(() =>
+      handler(
+        new Request(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ input: "ok" }),
+        }),
+      ),
+    )
+    expect(response.status).toBe(200)
+    expect(yield* Effect.promise(() => response.json())).toEqual({ output: "pong:ok" })
+  }),
+)
