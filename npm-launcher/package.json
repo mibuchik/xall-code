@@ -1,0 +1,39 @@
+{
+  "name": "xall-code",
+  "version": "2.3.0",
+  "description": "XaLL Code — local-first terminal coding agent CLI & TUI for XaLL AI models (Linux x64 & Windows x64)",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "bin": {
+    "xall": "./bin/xall.mjs",
+    "xall-code": "./bin/xall.mjs"
+  },
+  "files": [
+    "bin/",
+    "LICENSE",
+    "NOTICE.md",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "xall",
+    "xall-ai",
+    "coding-agent",
+    "cli",
+    "tui",
+    "local-llm",
+    "ollama",
+    "llama-cpp"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mibuchik/xall-code.git",
+    "directory": "npm-launcher"
+  },
+  "homepage": "https://github.com/mibuchik/xall-code#readme",
+  "bugs": {
+    "url": "https://github.com/mibuchik/xall-code/issues"
+  }
+}

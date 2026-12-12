@@ -18,6 +18,32 @@ Compute budgets can be tuned per run via `--effort` (`ultra_low`, `low`, `advanc
 
 The agent runtime includes file-safety and tool guardrails: it blocks edits to unread files (`read-before-edit`), normalizes tool argument aliases, recovers from empty `<think>` turns, and nudges verification through linters and tests after edits.
 
+## Install (Linux & Windows)
+
+Prebuilt standalone binaries (`xall` for Linux x64, `xall.exe` for Windows x64) with `SHA256SUMS.txt` are published on [GitHub Releases](https://github.com/mibuchik/xall-code/releases).
+
+### Via npm (Linux x64 & Windows x64)
+
+```bash
+npm install -g xall-code
+xall
+
+# or run without installing globally:
+npx xall-code --help
+```
+
+### One-line installers
+
+```bash
+# Linux x86_64 (installs SHA-256-verified binary -> ~/.local/bin/xall)
+curl -fsSL https://github.com/mibuchik/xall-code/releases/latest/download/install.sh | bash
+```
+
+```powershell
+# Windows x64 PowerShell (installs SHA-256-verified xall.exe and adds to User PATH)
+irm https://github.com/mibuchik/xall-code/releases/latest/download/install.ps1 | iex
+```
+
 ## Usage
 
 ```bash
