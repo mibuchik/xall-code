@@ -5,8 +5,8 @@
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "bin": {
-    "xall": "./bin/xall.mjs",
-    "xall-code": "./bin/xall.mjs"
+    "xall": "bin/xall.mjs",
+    "xall-code": "bin/xall.mjs"
   },
   "files": [
     "bin/",
