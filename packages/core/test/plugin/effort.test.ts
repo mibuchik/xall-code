@@ -189,6 +189,36 @@ describe("EffortPlugin & /mega-think integration", () => {
     }),
   )
 
+  it.live("injects distinct personas for XaLLbi NaM (73B), XaLLbi CoM, and XaLLmi HoM (never LeM)", () =>
+    Effect.gen(function* () {
+      const seen: LLMRequest[] = []
+      yield* TestLLM.Test.use((llm) =>
+        llm.serve((request) => {
+          seen.push(request)
+          return TestLLM.text("Model ready", "multi")
+        }),
+      )
+      const sessions = yield* Session.Service
+      for (const spec of ["xallbi-nam:latest", "xallbi-com:latest", "xallmi-hom:latest"]) {
+        const session = yield* createSession("high", spec)
+        yield* sessions.prompt({ sessionID: session.id, text: "Who are you?" })
+        yield* sessions.wait(session.id)
+      }
+
+      expect(seen).toHaveLength(3)
+      const namSys = seen[0]?.system.map((part) => part.text).join("\n") ?? ""
+      const comSys = seen[1]?.system.map((part) => part.text).join("\n") ?? ""
+      const homSys = seen[2]?.system.map((part) => part.text).join("\n") ?? ""
+
+      expect(namSys).toContain("XaLLbi NaM (73B)")
+      expect(namSys).not.toContain("XaLLmi LeM")
+      expect(comSys).toContain("XaLLbi CoM")
+      expect(comSys).not.toContain("XaLLmi LeM")
+      expect(homSys).toContain("XaLLmi HoM (9B Compact)")
+      expect(homSys).not.toContain("XaLLmi LeM")
+    }),
+  )
+
   it.live("injects Pre-Plan for mega and triggers a single Self-Review after tool work on ultra", () =>
     Effect.gen(function* () {
       const seen: LLMRequest[] = []
