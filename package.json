@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/package.json",
   "name": "xall-code",
   "description": "XaLL Code — local-first AI coding assistant CLI & TUI",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "license": "AGPL-3.0-or-later",
   "repository": {
     "type": "git",

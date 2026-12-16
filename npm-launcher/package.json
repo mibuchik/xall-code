@@ -1,6 +1,6 @@
 {
   "name": "xall-code",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "XaLL Code — local-first terminal coding agent CLI & TUI for XaLL AI models (Linux x64 & Windows x64)",
   "license": "AGPL-3.0-or-later",
   "type": "module",

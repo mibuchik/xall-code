@@ -85,6 +85,38 @@ const hostedResult = LLMEvent.toolResult({
   },
 })
 
+test("routes inline think blocks out of streamed assistant text, including split markers", async () => {
+  const { published, publisher } = capture()
+  await Effect.runPromise(publisher.publish(LLMEvent.textStart({ id: "text" })))
+  await Effect.runPromise(publisher.publish(LLMEvent.textDelta({ id: "text", text: "Answer. <thi" })))
+  await Effect.runPromise(publisher.publish(LLMEvent.textDelta({ id: "text", text: "nk>private thought</think> Still public." })))
+  await Effect.runPromise(publisher.publish(LLMEvent.textEnd({ id: "text" })))
+
+  expect(
+    published
+      .filter((event) => event.type === "session.text.delta")
+      .map((event) => (event.data as { delta: string }).delta)
+      .join(""),
+  ).toBe("Answer.  Still public.")
+  expect(published.find((event) => event.type === "session.text.ended.1")?.data).toMatchObject({ text: "Answer.  Still public." })
+  expect(published.filter((event) => event.type === "session.reasoning.delta").map((event) => event.data)).toMatchObject([
+    { delta: "private thought" },
+  ])
+  expect(published.find((event) => event.type === "session.reasoning.ended.1")?.data).toMatchObject({ text: "private thought" })
+})
+
+test("keeps ordinary text unchanged when it has no inline think markup", async () => {
+  const { published, publisher } = capture()
+  await Effect.runPromise(publisher.publish(LLMEvent.textStart({ id: "text" })))
+  await Effect.runPromise(publisher.publish(LLMEvent.textDelta({ id: "text", text: "A regular answer." })))
+  await Effect.runPromise(publisher.publish(LLMEvent.textEnd({ id: "text" })))
+
+  expect(published.filter((event) => event.type === "session.text.delta").map((event) => event.data)).toMatchObject([
+    { delta: "A regular answer." },
+  ])
+  expect(published.some((event) => event.type.startsWith("session.reasoning."))).toBe(false)
+})
+
 test("local tool success serializes media base64 once through canonical content", async () => {
   const { published, publisher } = capture()
   await Effect.runPromise(publisher.publish(call))

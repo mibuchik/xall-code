@@ -75,7 +75,7 @@ export const PROFILES: Readonly<Record<EffortID, Profile>> = {
     reasoningEffort: "high",
     lemTemperature: 0.2,
     ionTemperature: 0.25,
-    maxTokens: 4096,
+    maxTokens: 8192,
     maxSteps: 24,
     prePlan: false,
     selfReview: false,
@@ -89,7 +89,7 @@ export const PROFILES: Readonly<Record<EffortID, Profile>> = {
     reasoningEffort: "high",
     lemTemperature: 0.18,
     ionTemperature: 0.24,
-    maxTokens: 4096,
+    maxTokens: 10240,
     maxSteps: 28,
     prePlan: true,
     selfReview: false,
@@ -103,7 +103,7 @@ export const PROFILES: Readonly<Record<EffortID, Profile>> = {
     reasoningEffort: "max",
     lemTemperature: 0.18,
     ionTemperature: 0.22,
-    maxTokens: 6144,
+    maxTokens: 12288,
     maxSteps: 34,
     prePlan: true,
     selfReview: true,
@@ -117,7 +117,7 @@ export const PROFILES: Readonly<Record<EffortID, Profile>> = {
     reasoningEffort: "xhigh",
     lemTemperature: 0.18,
     ionTemperature: 0.2,
-    maxTokens: 8192,
+    maxTokens: 16384,
     maxSteps: 42,
     prePlan: true,
     selfReview: true,
@@ -176,10 +176,10 @@ export interface EffectiveProfile {
   readonly megaThink: boolean
 }
 
-const MEGA_THINK_MIN_TOKENS = 6144
+const MEGA_THINK_MIN_TOKENS = 16384
 const MEGA_THINK_MIN_STEPS = 34
 const ION_FAST_MIN_TOKENS = 3072
-const ION_DEEP_MIN_TOKENS = 6144
+const ION_DEEP_MIN_TOKENS = 8192
 
 /**
  * Resolves runtime execution parameters for an active effort variant and/or `/mega-think` toggle.

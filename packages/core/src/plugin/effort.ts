@@ -190,7 +190,12 @@ export const Plugin = define({
         const parsed = Option.getOrUndefined(decodeJsonObject(raw))
         if (!parsed) return
         const { reasoning_budget_message: _omitted, ...rest } = parsed
-        const nextBody = { ...rest, thinking_budget_tokens: -1 }
+        const nextBody = {
+          ...rest,
+          thinking_budget_tokens: 8192,
+          reasoning_budget_message:
+            "\n\nConsidering the limited time by the user, I have to give the solution based on the thinking directly now.\n",
+        }
         event.request = new Request(event.request, { body: JSON.stringify(nextBody) })
       }).pipe(Effect.catchCause(() => Effect.void)),
     )

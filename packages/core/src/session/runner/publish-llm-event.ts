@@ -64,6 +64,49 @@ const INPUT_FAILURES = {
   },
 } satisfies Record<InputFailureReason, SessionError.Error>
 
+type ThinkFilter = { inside: boolean; carry: string; text: string; reasoning: string; reasoningStarted: boolean }
+const THINK_OPEN = "<think>"
+const THINK_CLOSE = "</think>"
+
+function filterThink(filter: ThinkFilter, chunk: string, finish = false) {
+  let input = filter.carry + chunk
+  filter.carry = ""
+  let text = ""
+  let reasoning = ""
+  while (input) {
+    const marker = filter.inside ? THINK_CLOSE : THINK_OPEN
+    const index = input.toLowerCase().indexOf(marker)
+    if (index >= 0) {
+      const value = input.slice(0, index)
+      if (filter.inside) reasoning += value
+      else text += value
+      input = input.slice(index + marker.length)
+      filter.inside = !filter.inside
+      continue
+    }
+    if (finish) {
+      if (filter.inside) reasoning += input
+      else text += input
+      input = ""
+      break
+    }
+    let keep = 0
+    const lower = input.toLowerCase()
+    for (let size = 1; size < marker.length && size <= input.length; size++) {
+      const suffix = lower.slice(-size)
+      if (THINK_OPEN.startsWith(suffix) || THINK_CLOSE.startsWith(suffix)) keep = size
+    }
+    const safe = input.slice(0, input.length - keep)
+    filter.carry = keep ? input.slice(-keep) : ""
+    if (filter.inside) reasoning += safe
+    else text += safe
+    input = ""
+  }
+  filter.text += text
+  filter.reasoning += reasoning
+  return { text, reasoning }
+}
+
 /** Immutable fold of the durable facts a step's writer has recorded so far. */
 export interface StepRecord {
   /** The model produced visible output this attempt, which bars transparent retries and overflow recovery. */
@@ -271,6 +314,60 @@ export const createLLMEventPublisher = (bus: Pick<Bus.Interface, "publish">, inp
     )
   const text = contentFragments("text", SessionEvent.Text)
   const reasoning = contentFragments("reasoning", SessionEvent.Reasoning)
+  const thinkFilters = new Map<string, ThinkFilter>()
+  const appendFilteredText = Effect.fnUntraced(function* (id: string, value: string, metadata?: SessionMessage.Native) {
+    const filter = thinkFilters.get(id)
+    if (!filter) return yield* Effect.die(new Error(`Text delta before start: ${id}`))
+    const parsed = filterThink(filter, value)
+    if (parsed.text) yield* text.append(id, parsed.text, metadata)
+    if (parsed.reasoning) {
+      if (!filter.reasoningStarted) {
+        filter.reasoningStarted = true
+        yield* text.publishPending()
+        const ordinal = yield* reasoning.start(`inline-${id}`, metadata)
+        yield* bus.publish(SessionEvent.Reasoning.Started, {
+          sessionID: input.sessionID,
+          assistantMessageID: yield* currentAssistantMessageID(),
+          ordinal,
+          native: metadata,
+        })
+      }
+      yield* reasoning.append(`inline-${id}`, parsed.reasoning, metadata)
+    }
+  })
+  const finishFilteredText = Effect.fnUntraced(function* (
+    id: string,
+    metadata?: SessionMessage.Native,
+    authoritative?: string,
+  ) {
+    const filter = thinkFilters.get(id)
+    if (!filter) return
+    if (authoritative !== undefined) {
+      const finalFilter: ThinkFilter = { inside: false, carry: "", text: "", reasoning: "", reasoningStarted: false }
+      filterThink(finalFilter, authoritative, true)
+      filter.text = finalFilter.text
+      filter.reasoning = finalFilter.reasoning
+      filter.inside = finalFilter.inside
+      filter.carry = finalFilter.carry
+    }
+    const parsed = filterThink(filter, "", true)
+    if (parsed.text) yield* text.append(id, parsed.text, metadata)
+    if (parsed.reasoning) {
+      if (!filter.reasoningStarted) {
+        filter.reasoningStarted = true
+        yield* text.publishPending()
+        const ordinal = yield* reasoning.start(`inline-${id}`, metadata)
+        yield* bus.publish(SessionEvent.Reasoning.Started, {
+          sessionID: input.sessionID,
+          assistantMessageID: yield* currentAssistantMessageID(),
+          ordinal,
+          native: metadata,
+        })
+      }
+      yield* reasoning.append(`inline-${id}`, parsed.reasoning, metadata)
+    }
+    if (filter.reasoningStarted) yield* reasoning.end(`inline-${id}`, metadata, filter.reasoning)
+  })
   const toolInput = fragments("tool input", (id, value) =>
     Effect.gen(function* () {
       const tool = tools.get(id)
@@ -294,6 +391,10 @@ export const createLLMEventPublisher = (bus: Pick<Bus.Interface, "publish">, inp
   })
 
   const flushFragments = Effect.fnUntraced(function* () {
+    for (const id of thinkFilters.keys()) {
+      yield* finishFilteredText(id)
+      thinkFilters.delete(id)
+    }
     yield* text.flush()
     yield* reasoning.flush()
     yield* toolInput.flush()
@@ -438,6 +539,7 @@ export const createLLMEventPublisher = (bus: Pick<Bus.Interface, "publish">, inp
       case "text-start":
         outputStarted = true
         const startedTextOrdinal = yield* text.start(event.id, native(event.providerMetadata))
+        thinkFilters.set(event.id, { inside: false, carry: "", text: "", reasoning: "", reasoningStarted: false })
         yield* publishPendingDeltas()
         yield* bus.publish(SessionEvent.Text.Started, {
           sessionID: input.sessionID,
@@ -446,10 +548,12 @@ export const createLLMEventPublisher = (bus: Pick<Bus.Interface, "publish">, inp
         })
         return
       case "text-delta":
-        yield* text.append(event.id, event.text, native(event.providerMetadata))
+        yield* appendFilteredText(event.id, event.text, native(event.providerMetadata))
         return
       case "text-end":
-        yield* text.end(event.id, native(event.providerMetadata), event.text)
+        yield* finishFilteredText(event.id, native(event.providerMetadata), event.text)
+        yield* text.end(event.id, native(event.providerMetadata), thinkFilters.get(event.id)?.text)
+        thinkFilters.delete(event.id)
         return
       case "reasoning-start":
         outputStarted = true

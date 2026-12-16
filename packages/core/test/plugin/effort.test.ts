@@ -47,7 +47,7 @@ const it = testEffect(
                 {
                   capabilities: { tools: true, input: ["text"], output: ["text"] },
                   cost: [],
-                  limit: { context: 32_768, output: 8_192 },
+                  limit: { context: 32_768, output: 16_384 },
                   variant: session.model?.variant,
                 },
               ),
@@ -102,7 +102,7 @@ describe("Effort profiles schema & step budgets", () => {
       id: "over_ultra",
       reasoningEffort: "xhigh",
       temperature: 0.18,
-      maxTokens: 8192,
+      maxTokens: 16384,
       maxSteps: 42,
       prePlan: true,
       selfReview: true,
@@ -119,7 +119,7 @@ describe("Effort profiles schema & step budgets", () => {
     expect(megaOverride).toMatchObject({
       id: "ultra_low",
       reasoningEffort: "xhigh",
-      maxTokens: 6144,
+      maxTokens: 16384,
       maxSteps: 34,
       prePlan: true,
       selfReview: true,
@@ -181,7 +181,7 @@ describe("EffortPlugin & /mega-think integration", () => {
 
       expect(seen).toHaveLength(1)
       expect(seen[0]?.temperature).toBe(0.25)
-      expect(seen[0]?.maxTokens).toBe(6144)
+      expect(seen[0]?.maxTokens).toBe(8192)
       const systemText = seen[0]?.system.map((part) => part.text).join("\n") ?? ""
       expect(systemText).toContain("XaLLbi IoN (35B)")
       expect(systemText).toContain("websearch")
@@ -241,7 +241,7 @@ describe("EffortPlugin & /mega-think integration", () => {
       // 3 calls total: step 1 (tool), step 2 (answer), step 3 (one-shot Self-Review).
       expect(seen).toHaveLength(3)
       expect(seen[0]?.temperature).toBe(0.18)
-      expect(seen[0]?.maxTokens).toBe(6144)
+      expect(seen[0]?.maxTokens).toBe(12288)
       const systemText = seen[0]?.system.map((part) => part.text).join("\n") ?? ""
       expect(systemText).toContain("Execution Phase: Pre-Plan")
       expect(systemText).toContain("Verification Gate: Adversarial Self-Review")
@@ -268,7 +268,7 @@ describe("EffortPlugin & /mega-think integration", () => {
       yield* sessions.wait(session.id)
 
       expect(seen).toHaveLength(1)
-      expect(seen[0]?.maxTokens).toBe(6144)
+      expect(seen[0]?.maxTokens).toBe(16384)
       const systemText = seen[0]?.system.map((part) => part.text).join("\n") ?? ""
       expect(systemText).toContain("Execution Mode: Mega Think")
       expect(systemText).toContain("Verification Gate: Adversarial Self-Review")
